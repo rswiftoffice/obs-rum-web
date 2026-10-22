@@ -36,6 +36,7 @@ export const rum = initRum({
   environment: 'dev',               // dev | stag | prod
   version: process.env.NEXT_PUBLIC_APP_VERSION,   // powers "Errors by version"
   apiUrls: [process.env.NEXT_PUBLIC_BACKEND_URL!], // your API(s): browser and backend share one trace
+  replay: { projectKey: process.env.NEXT_PUBLIC_REPLAY_KEY! }, // optional: session replay (OpenReplay)
 });
 ```
 
@@ -47,6 +48,7 @@ export const rum = initRum({
 | A business step (funnels) | `rum.track('request_submitted', { request_type: 'swap' })` |
 | A caught error worth seeing | `rum.error(err, { where: 'export' })` |
 | Name a click | `<button data-rum-action="submit-request">`. No code needed |
+| Mask / drop an element in replays | `data-rum-mask` (text shown as `***`) / `data-rum-hide` (not recorded at all) |
 
 React Router:
 ```tsx
@@ -58,7 +60,8 @@ useEffect(() => { rum.setPage(matches.at(-1)?.id ?? location.pathname); }, [loca
 ## Also needed in your app
 | Where | Change |
 |---|---|
-| CSP `connect-src` | add `https://ingest.grafana.swiftoffice.org` |
+| CSP `connect-src` | add `https://ingest.grafana.swiftoffice.org` (+ `https://replay.grafana.swiftoffice.org` with replay) |
+| CSP `worker-src` (replay only) | add `blob:`: the replay tracker compresses in a Web Worker built from a Blob |
 | API CORS | allow request headers `traceparent, tracestate` (NestJS `enableCors()` without `allowedHeaders` already does) |
 
 ## What it does for you
@@ -73,9 +76,12 @@ useEffect(() => { rum.setPage(matches.at(-1)?.id ?? location.pathname); }, [loca
 | Drops `ResizeObserver loop`, `Script error.`, browser-extension errors | noise nobody can fix |
 | Wrong `app` / `project` / `environment` → throws at init | otherwise the collector silently drops everything |
 | `enabled: false` | no-op for local dev and unit tests; SSR-safe |
+| Replay (only with `replay`): every input masked (`***`), passwords never recorded, emails/numbers/dates in inputs and emails in text obscured | session replay without collecting what users type |
+| Replay ↔ Faro link: `replay_session` event (with `replay_url`) on the Faro session, `faro_session` metadata on the replay | jump from a Grafana error to its replay and back |
+| Replay never breaks the app: tracker errors are swallowed | best-effort, like Faro |
 
 ## Script tag (no bundler)
-`dist/rum-web.iife.js` (Faro included) exposes `window.ObsRum.initRum(...)`.
+`dist/rum-web.iife.js` (Faro + OpenReplay tracker included, ~130 KB gzipped) exposes `window.ObsRum.initRum(...)`.
 
 ## Develop
 ```bash

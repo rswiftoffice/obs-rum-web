@@ -9,12 +9,19 @@
  *
  * `app` / `project` / `environment` must match the platform's tenant registry (frontends:), or the
  * collector drops the data.
+ *
+ * Session replay (OpenReplay, opt-in): pass `replay: { projectKey }`. Inputs are masked by default,
+ * passwords are never recorded, and every Faro session gets a `replay_session` event with the
+ * replay link (and the replay gets the Faro session id), so Grafana and OpenReplay link both ways.
  */
 import { faro as faroGlobal, getWebInstrumentations, initializeFaro } from '@grafana/faro-web-sdk';
 import type { Faro, TransportItem } from '@grafana/faro-web-sdk';
 import { TracingInstrumentation } from '@grafana/faro-web-tracing';
+import Tracker from '@openreplay/tracker';
 
 export const DEFAULT_COLLECTOR_URL = 'https://ingest.grafana.swiftoffice.org/collect';
+export const DEFAULT_REPLAY_INGEST = 'https://replay.grafana.swiftoffice.org/ingest';
+const PROJECT_KEY = /^[A-Za-z0-9]{20}$/; // OpenReplay project key shape
 const SLUG = /^[a-z0-9][a-z0-9-]{0,50}[a-z0-9]$/; // same rule as the registry (generate.py)
 const ENVS = ['dev', 'stag', 'prod'] as const;
 export type Environment = (typeof ENVS)[number];
@@ -36,6 +43,16 @@ export interface RumConfig {
   ignoreErrors?: Array<string | RegExp>;
   /** false = do nothing (e.g. local dev, tests). Default true. */
   enabled?: boolean;
+  /** Session replay (OpenReplay). Off unless given. */
+  replay?: ReplayConfig;
+}
+
+export interface ReplayConfig {
+  /** OpenReplay project key (Preferences > Projects). Public by design, like the Faro payload labels. */
+  projectKey: string;
+  ingestPoint?: string;
+  /** Record what users type, still hiding emails/numbers/dates. Default false: every input is masked (***). */
+  plainInputs?: boolean;
 }
 
 export interface Rum {
@@ -50,6 +67,8 @@ export interface Rum {
   error(err: Error, context?: Record<string, string>): void;
   /** The underlying Faro instance, for anything not covered here. */
   readonly faro: Faro | undefined;
+  /** The OpenReplay tracker when replay is on. */
+  readonly replay: Tracker | undefined;
 }
 
 const DEFAULT_IGNORE: Array<string | RegExp> = [
@@ -69,6 +88,8 @@ export function validateConfig(c: RumConfig): void {
   if (!SLUG.test(c.project ?? '')) problems.push(`project "${c.project}" must be the registry project (lowercase slug)`);
   if (!ENVS.includes(c.environment)) problems.push(`environment "${c.environment}" must be one of ${ENVS.join(', ')}`);
   if (c.collectorUrl && !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(c.collectorUrl)) problems.push('collectorUrl must be https (http only for localhost)');
+  if (c.replay && !PROJECT_KEY.test(c.replay.projectKey ?? '')) problems.push('replay.projectKey must be the 20-character OpenReplay project key');
+  if (c.replay?.ingestPoint && !/^https:\/\//.test(c.replay.ingestPoint)) problems.push('replay.ingestPoint must be https');
   if (problems.length) throw new Error(`@rswiftoffice/rum-web: ${problems.join('; ')}`);
 }
 
@@ -115,7 +136,7 @@ let clickListener: ((e: Event) => void) | undefined;
 
 export function initRum(config: RumConfig): Rum {
   if (instance) return instance; // one init per page, safe under React StrictMode / HMR
-  const noop: Rum = { setUser: async () => {}, clearUser() {}, setPage() {}, track() {}, error() {}, faro: undefined };
+  const noop: Rum = { setUser: async () => {}, clearUser() {}, setPage() {}, track() {}, error() {}, faro: undefined, replay: undefined };
   if (config.enabled === false || typeof window === 'undefined') return (instance = noop); // disabled / SSR
   validateConfig(config);
 
@@ -132,6 +153,8 @@ export function initRum(config: RumConfig): Rum {
     beforeSend: scrub,
   });
 
+  const replay = config.replay ? startReplay(config.replay, faro) : undefined;
+
   let currentPage: string | undefined;
   clickSink = config.namedClicks === false ? undefined
     : (action) => faro.api.pushEvent('click', { action, page: currentPage ?? location.pathname });
@@ -146,9 +169,11 @@ export function initRum(config: RumConfig): Rum {
 
   instance = {
     async setUser(id, attributes) {
-      faro.api.setUser({ id: await hashId(id), attributes });
+      const hashed = await hashId(id);
+      faro.api.setUser({ id: hashed, attributes });
+      replay?.setUserID(hashed);
     },
-    clearUser() { faro.api.resetUser(); },
+    clearUser() { faro.api.resetUser(); replay?.setUserID(''); },
     setPage(name) {
       if (name === currentPage) return;
       const from = currentPage ?? 'none';
@@ -162,11 +187,44 @@ export function initRum(config: RumConfig): Rum {
         faro.api.pushEvent('route_change', { from, to: name, duration_ms: String(ms) });
       });
     },
-    track(name, attributes) { faro.api.pushEvent(name, attributes); },
-    error(err, context) { faro.api.pushError(err, { context }); },
+    track(name, attributes) { faro.api.pushEvent(name, attributes); replay?.event(name, attributes); },
+    error(err, context) { faro.api.pushError(err, { context }); replay?.handleError(err, context); },
     get faro() { return faroGlobal; },
+    get replay() { return replay; },
   };
   return instance;
+}
+
+/** Masking: Obscured (***) for every input unless plainInputs; passwords are always hidden by the
+ * tracker. `data-rum-mask` obscures any element's text, `data-rum-hide` drops it from the replay. */
+export function replayOptions(r: ReplayConfig, host = typeof location === 'undefined' ? '' : location.hostname) {
+  return {
+    projectKey: r.projectKey,
+    ingestPoint: r.ingestPoint ?? DEFAULT_REPLAY_INGEST,
+    defaultInputMode: (r.plainInputs ? 0 : 1) as 0 | 1,
+    obscureInputEmails: true,
+    obscureInputNumbers: true,
+    obscureInputDates: true,
+    obscureTextEmails: true,
+    domSanitizer: (node: Element) => (node.hasAttribute('data-rum-hide') ? 2 : node.hasAttribute('data-rum-mask') ? 1 : 0),
+    __DISABLE_SECURE_MODE: host === 'localhost' || host === '127.0.0.1',
+  };
+}
+
+function startReplay(r: ReplayConfig, faro: Faro): Tracker | undefined {
+  try {
+    const tracker = new Tracker(replayOptions(r) as ConstructorParameters<typeof Tracker>[0]);
+    const faroSession = faro.api.getSession?.()?.id;
+    void tracker.start().then(() => {
+      const id = tracker.getSessionID();
+      if (!id) return;
+      if (faroSession) tracker.setMetadata('faro_session', faroSession);
+      faro.api.pushEvent('replay_session', { replay_session_id: String(id), replay_url: tracker.getSessionURL() ?? '' });
+    }).catch(() => { /* replay is best-effort: never break the app or Faro */ });
+    return tracker;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Test helper: forget the singleton. */

@@ -3,8 +3,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = {
   setUser: vi.fn(), resetUser: vi.fn(), setView: vi.fn(), pushEvent: vi.fn(),
-  pushMeasurement: vi.fn(), pushError: vi.fn(),
+  pushMeasurement: vi.fn(), pushError: vi.fn(), getSession: vi.fn(() => ({ id: 'faro-sess-1' })),
 };
+const trackers: any[] = [];
+vi.mock('@openreplay/tracker', () => ({
+  default: class {
+    opts: any; setUserID = vi.fn(); event = vi.fn(); handleError = vi.fn(); setMetadata = vi.fn();
+    getSessionID = vi.fn(() => '42'); getSessionURL = vi.fn(() => 'https://replay.example/1/session/42');
+    start = vi.fn(() => Promise.resolve({ success: true }));
+    constructor(opts: any) { this.opts = opts; trackers.push(this); }
+  },
+}));
 const initializeFaro = vi.fn(() => ({ api }));
 vi.mock('@grafana/faro-web-sdk', () => ({ initializeFaro, getWebInstrumentations: () => [], faro: { api } }));
 vi.mock('@grafana/faro-web-tracing', () => ({
@@ -15,7 +24,7 @@ const mod = await import('../src/index');
 const { initRum, validateConfig, hashId, redactUrl, scrub, _resetForTests, DEFAULT_COLLECTOR_URL } = mod;
 const ok = { app: 'aegis-web', project: 'aegis', environment: 'dev' as const };
 
-beforeEach(() => { _resetForTests(); vi.clearAllMocks(); });
+beforeEach(() => { _resetForTests(); vi.clearAllMocks(); trackers.length = 0; });
 
 describe('validateConfig', () => {
   it('accepts registry-shaped names', () => expect(() => validateConfig(ok)).not.toThrow());
@@ -109,5 +118,47 @@ describe('initRum', () => {
     expect(api.pushMeasurement).toHaveBeenCalledWith(
       { type: 'route-change', values: { duration: expect.any(Number) } }, { context: { from: 'none', to: '/schedules' } });
     expect(api.pushEvent).toHaveBeenCalledWith('route_change', expect.objectContaining({ from: 'none', to: '/schedules' }));
+  });
+});
+
+describe('replay (OpenReplay)', () => {
+  const key = 'LXLEfONC7FZ6DCUiGDSg';
+
+  it('is off unless configured', () => {
+    initRum(ok);
+    expect(trackers).toHaveLength(0);
+  });
+
+  it('rejects a malformed project key or non-https ingest', () => {
+    expect(() => validateConfig({ ...ok, replay: { projectKey: 'nope' } })).toThrow(/projectKey/);
+    expect(() => validateConfig({ ...ok, replay: { projectKey: key, ingestPoint: 'http://x' } })).toThrow(/ingestPoint/);
+  });
+
+  it('starts masked by default, on the platform ingest', () => {
+    initRum({ ...ok, replay: { projectKey: key } });
+    const o = trackers[0].opts;
+    expect(o).toMatchObject({ projectKey: key, ingestPoint: mod.DEFAULT_REPLAY_INGEST, defaultInputMode: 1, obscureInputEmails: true, obscureTextEmails: true });
+    expect(trackers[0].start).toHaveBeenCalledOnce();
+    const el = document.createElement('div');
+    expect(o.domSanitizer(el)).toBe(0);
+    el.setAttribute('data-rum-mask', ''); expect(o.domSanitizer(el)).toBe(1);
+    el.setAttribute('data-rum-hide', ''); expect(o.domSanitizer(el)).toBe(2);
+  });
+
+  it('links the replay and the Faro session both ways', async () => {
+    initRum({ ...ok, replay: { projectKey: key } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(trackers[0].setMetadata).toHaveBeenCalledWith('faro_session', 'faro-sess-1');
+    expect(api.pushEvent).toHaveBeenCalledWith('replay_session', { replay_session_id: '42', replay_url: 'https://replay.example/1/session/42' });
+  });
+
+  it('forwards the hashed user, events and errors', async () => {
+    const rum = initRum({ ...ok, replay: { projectKey: key } });
+    await rum.setUser('user-1');
+    expect(trackers[0].setUserID).toHaveBeenCalledWith(await hashId('user-1'));
+    rum.track('request_submitted', { type: 'swap' });
+    expect(trackers[0].event).toHaveBeenCalledWith('request_submitted', { type: 'swap' });
+    const e = new Error('x'); rum.error(e, { where: 'a' });
+    expect(trackers[0].handleError).toHaveBeenCalledWith(e, { where: 'a' });
   });
 });

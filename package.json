@@ -1,6 +1,6 @@
 {
   "name": "@rswiftoffice/rum-web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Browser RUM for the RAiD observability stack: Grafana Faro with platform defaults (one init, tenant labels, hashed user ids, API trace propagation, named clicks, route timing).",
   "license": "UNLICENSED",
   "type": "module",
@@ -25,7 +25,8 @@
   },
   "dependencies": {
     "@grafana/faro-web-sdk": "2.12.1",
-    "@grafana/faro-web-tracing": "2.12.1"
+    "@grafana/faro-web-tracing": "2.12.1",
+    "@openreplay/tracker": "19.0.1"
   },
   "devDependencies": {
     "jsdom": "27.0.1",
