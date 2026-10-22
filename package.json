@@ -1,0 +1,44 @@
+{
+  "name": "@rswiftoffice/rum-web",
+  "version": "0.1.0",
+  "description": "Browser RUM for the RAiD observability stack: Grafana Faro with platform defaults (one init, tenant labels, hashed user ids, API trace propagation, named clicks, route timing).",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@grafana/faro-web-sdk": "2.12.1",
+    "@grafana/faro-web-tracing": "2.12.1"
+  },
+  "devDependencies": {
+    "jsdom": "27.0.1",
+    "tsup": "8.5.0",
+    "typescript": "5.9.3",
+    "vitest": "4.0.5"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rswiftoffice/obs-rum-web.git"
+  }
+}
