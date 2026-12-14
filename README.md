@@ -1,29 +1,23 @@
 # @rswiftoffice/rum-web
 
-Browser RUM for the RAiD observability stack. One `initRum()` call gives you Grafana Faro with the platform's defaults; the data shows up in the **Frontend · Overview / Errors & Releases / Usage** dashboards.
+Browser RUM and session replay in one `initRum()` call: Grafana Faro (errors, Web Vitals, page loads, API traces) and, optionally, the OpenReplay tracker, with privacy-safe defaults. The defaults send to the rswiftoffice observability platform; `collectorUrl` and `replay.ingestPoint` point it at any Faro collector and OpenReplay instance.
 
 ## Before you start (once, platform side)
-Your frontend must be in the tenant registry (`observability-iac/tenants/<project>.yaml`), or the collector drops its data:
+Your frontend must be registered with the platform (its tenant registry), or the collector drops its data:
 
 ```yaml
 envs:
   dev:
     frontends:
-      - { name: aegis-web, origins: [https://dev.aegis.swiftoffice.org] }
+      - { name: my-app-web, origins: [https://dev.my-app.example.org] }
 ```
 
 ## Install
-The package is published to **GitHub Packages** in the `rswiftoffice` org. Each app repo (on GitHub or GitLab) needs a one-time `.npmrc` so `@rswiftoffice` resolves there:
-
-```ini
-# .npmrc (commit this)
-@rswiftoffice:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_PACKAGES_TOKEN}
-```
-`GITHUB_PACKAGES_TOKEN` is a GitHub token with the `read:packages` scope, set as a CI variable (GitHub Actions: the built-in `GITHUB_TOKEN` already works for repos in the org; GitLab CI / other hosts: add a classic PAT with `read:packages` as a masked variable). Then:
+Published on [npmjs](https://www.npmjs.com/package/@rswiftoffice/rum-web) with provenance: no `.npmrc` or token needed.
 
 ```bash
 npm install @rswiftoffice/rum-web
+npm audit signatures   # optional: checks the provenance attestation of installed packages
 ```
 
 ## Init
@@ -31,8 +25,8 @@ npm install @rswiftoffice/rum-web
 import { initRum } from '@rswiftoffice/rum-web';
 
 export const rum = initRum({
-  app: 'aegis-web',                 // registry frontends[].name
-  project: 'aegis',                 // registry project
+  app: 'my-app-web',                // registry frontends[].name
+  project: 'my-app',                // registry project
   environment: 'dev',               // dev | stag | prod
   version: process.env.NEXT_PUBLIC_APP_VERSION,   // powers "Errors by version"
   apiUrls: [process.env.NEXT_PUBLIC_BACKEND_URL!], // your API(s): browser and backend share one trace
@@ -88,3 +82,6 @@ useEffect(() => { rum.setPage(matches.at(-1)?.id ?? location.pathname); }, [loca
 npm install && npm run build && npm test && npm run typecheck
 ```
 `test/bundle.integration.test.ts` loads the built bundle in a simulated browser against a local stand-in collector and checks what leaves the browser.
+
+## Release
+Bump `version` in `package.json`, merge to `main`, then push a tag `vX.Y.Z` matching it. The `release` workflow runs the checks and publishes to npmjs through npm trusted publishing (no stored token), with a provenance attestation.

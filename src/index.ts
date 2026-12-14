@@ -1,7 +1,7 @@
 /**
- * @rswiftoffice/rum-web: Grafana Faro with the RAiD observability platform's defaults.
+ * @rswiftoffice/rum-web: Grafana Faro (and optionally the OpenReplay tracker) with privacy-safe defaults.
  *
- *   const rum = initRum({ app: 'aegis-web', project: 'aegis', environment: 'dev', apiUrls: [API_URL] });
+ *   const rum = initRum({ app: 'my-app-web', project: 'my-app', environment: 'dev', apiUrls: [API_URL] });
  *   rum.setUser(account.id);          // hashed in the browser before it is sent
  *   rum.setPage('/schedules/:id');    // on every route change (route PATTERN, not the raw URL)
  *   rum.track('request_submitted');   // business events (funnel steps)
