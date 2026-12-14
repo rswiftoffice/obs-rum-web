@@ -1,5 +1,5 @@
 name: release
-# Publish @rswiftoffice/rum-web to npmjs on a version tag (v1.2.3) with npm trusted publishing (OIDC):
+# Publish @swiftoffice/rum-web to npmjs on a version tag (v1.2.3) with npm trusted publishing (OIDC):
 # no npm token is stored anywhere, and npm attaches a provenance attestation linking the version to this
 # commit and workflow. The tag must match package.json version.
 on:

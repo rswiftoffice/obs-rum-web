@@ -1,6 +1,6 @@
-# @rswiftoffice/rum-web
+# @swiftoffice/rum-web
 
-Browser RUM and session replay in one `initRum()` call: Grafana Faro (errors, Web Vitals, page loads, API traces) and, optionally, the OpenReplay tracker, with privacy-safe defaults. The defaults send to the rswiftoffice observability platform; `collectorUrl` and `replay.ingestPoint` point it at any Faro collector and OpenReplay instance.
+Browser RUM and session replay in one `initRum()` call: Grafana Faro (errors, Web Vitals, page loads, API traces) and, optionally, the OpenReplay tracker, with privacy-safe defaults. The defaults send to the SwiftOffice observability platform; `collectorUrl` and `replay.ingestPoint` point it at any Faro collector and OpenReplay instance.
 
 ## Before you start (once, platform side)
 Your frontend must be registered with the platform (its tenant registry), or the collector drops its data:
@@ -13,16 +13,16 @@ envs:
 ```
 
 ## Install
-Published on [npmjs](https://www.npmjs.com/package/@rswiftoffice/rum-web) with provenance: no `.npmrc` or token needed.
+Published on [npmjs](https://www.npmjs.com/package/@swiftoffice/rum-web) with provenance: no `.npmrc` or token needed.
 
 ```bash
-npm install @rswiftoffice/rum-web
+npm install @swiftoffice/rum-web
 npm audit signatures   # optional: checks the provenance attestation of installed packages
 ```
 
 ## Init
 ```ts
-import { initRum } from '@rswiftoffice/rum-web';
+import { initRum } from '@swiftoffice/rum-web';
 
 export const rum = initRum({
   app: 'my-app-web',                // registry frontends[].name
@@ -84,4 +84,4 @@ npm install && npm run build && npm test && npm run typecheck
 `test/bundle.integration.test.ts` loads the built bundle in a simulated browser against a local stand-in collector and checks what leaves the browser.
 
 ## Release
-Bump `version` in `package.json`, merge to `main`, then push a tag `vX.Y.Z` matching it. The `release` workflow runs the checks and publishes to npmjs through npm trusted publishing (no stored token), with a provenance attestation.
+Bump `version` in `package.json`, merge to `main`, then push a tag `vX.Y.Z` matching it. The `release` workflow runs the checks and publishes to npmjs through npm trusted publishing (no stored token), with a provenance attestation. Trusted publishing only works for a package that already exists, so the very first version was published once by hand (`npm publish --access public --provenance=false` with 2FA); every version after it comes from CI.

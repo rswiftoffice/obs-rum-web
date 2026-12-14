@@ -1,5 +1,5 @@
 {
-  "name": "@rswiftoffice/rum-web",
+  "name": "@swiftoffice/rum-web",
   "version": "0.2.1",
   "description": "Browser RUM and session replay in one call: Grafana Faro and the OpenReplay tracker with safe defaults (hashed user ids, URL redaction, masked replays, API trace propagation, named clicks, route timing).",
   "license": "MIT",
