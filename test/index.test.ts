@@ -22,7 +22,7 @@ vi.mock('@grafana/faro-web-tracing', () => ({
 
 const mod = await import('../src/index');
 const { initRum, validateConfig, hashId, redactUrl, scrub, _resetForTests, DEFAULT_COLLECTOR_URL } = mod;
-const ok = { app: 'aegis-web', project: 'aegis', environment: 'dev' as const };
+const ok = { app: 'my-app-web', project: 'my-app', environment: 'dev' as const };
 
 beforeEach(() => { _resetForTests(); vi.clearAllMocks(); trackers.length = 0; });
 
@@ -68,16 +68,16 @@ describe('redactUrl / scrub', () => {
 
 describe('initRum', () => {
   it('initialises Faro once with tenant labels, defaults and trace propagation', () => {
-    const a = initRum({ ...ok, version: '1.2.3', apiUrls: ['https://dev.api-aegis.example.org'] });
+    const a = initRum({ ...ok, version: '1.2.3', apiUrls: ['https://dev.api-my-app.example.org'] });
     const b = initRum({ ...ok });
     expect(a).toBe(b);
     expect(initializeFaro).toHaveBeenCalledTimes(1);
     const cfg = (initializeFaro.mock.calls as unknown as any[][])[0][0];
     expect(cfg.url).toBe(DEFAULT_COLLECTOR_URL);
-    expect(cfg.app).toEqual({ name: 'aegis-web', namespace: 'aegis', environment: 'dev', version: '1.2.3' });
+    expect(cfg.app).toEqual({ name: 'my-app-web', namespace: 'my-app', environment: 'dev', version: '1.2.3' });
     const urls = cfg.instrumentations[0].opts.instrumentationOptions.propagateTraceHeaderCorsUrls as RegExp[];
-    expect(urls[0].test('https://dev.api-aegis.example.org/api/x')).toBe(true);
-    expect(urls[0].test('https://dev-api-aegis.example.org/api/x')).toBe(false); // dots are literal
+    expect(urls[0].test('https://dev.api-my-app.example.org/api/x')).toBe(true);
+    expect(urls[0].test('https://dev-api-my-app.example.org/api/x')).toBe(false); // dots are literal
     expect(cfg.beforeSend).toBe(scrub);
     expect(cfg.ignoreErrors.some((r: RegExp) => r.test('ResizeObserver loop limit exceeded'))).toBe(true);
   });

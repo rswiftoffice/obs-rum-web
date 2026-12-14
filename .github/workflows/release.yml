@@ -1,6 +1,7 @@
 name: release
-# Publish @rswiftoffice/rum-web to GitHub Packages on a version tag (v1.2.3).
-# Uses the repo's built-in GITHUB_TOKEN — no PAT to manage. The tag must match package.json version.
+# Publish @swiftoffice/rum-web to npmjs on a version tag (v1.2.3) with npm trusted publishing (OIDC):
+# no npm token is stored anywhere, and npm attaches a provenance attestation linking the version to this
+# commit and workflow. The tag must match package.json version.
 on:
   push:
     tags: ['v*']
@@ -8,17 +9,17 @@ on:
 jobs:
   release:
     runs-on: ubuntu-latest
+    environment: npm   # the npmjs trusted publisher is bound to this environment; add required reviewers here
     permissions:
       contents: read
-      packages: write   # publish to GitHub Packages
+      id-token: write   # OIDC token for npm trusted publishing
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
-          registry-url: 'https://npm.pkg.github.com'   # writes an auth-scoped .npmrc for publish
-          scope: '@rswiftoffice'
-      - run: npm ci
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
@@ -28,5 +29,3 @@ jobs:
           tag="${GITHUB_REF_NAME#v}"
           test "$pkg" = "$tag" || { echo "tag v$tag != package.json $pkg"; exit 1; }
       - run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

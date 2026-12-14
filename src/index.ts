@@ -1,7 +1,7 @@
 /**
- * @rswiftoffice/rum-web: Grafana Faro with the RAiD observability platform's defaults.
+ * @swiftoffice/rum-web: Grafana Faro (and optionally the OpenReplay tracker) with privacy-safe defaults.
  *
- *   const rum = initRum({ app: 'aegis-web', project: 'aegis', environment: 'dev', apiUrls: [API_URL] });
+ *   const rum = initRum({ app: 'my-app-web', project: 'my-app', environment: 'dev', apiUrls: [API_URL] });
  *   rum.setUser(account.id);          // hashed in the browser before it is sent
  *   rum.setPage('/schedules/:id');    // on every route change (route PATTERN, not the raw URL)
  *   rum.track('request_submitted');   // business events (funnel steps)
@@ -90,7 +90,7 @@ export function validateConfig(c: RumConfig): void {
   if (c.collectorUrl && !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(c.collectorUrl)) problems.push('collectorUrl must be https (http only for localhost)');
   if (c.replay && !PROJECT_KEY.test(c.replay.projectKey ?? '')) problems.push('replay.projectKey must be the 20-character OpenReplay project key');
   if (c.replay?.ingestPoint && !/^https:\/\//.test(c.replay.ingestPoint)) problems.push('replay.ingestPoint must be https');
-  if (problems.length) throw new Error(`@rswiftoffice/rum-web: ${problems.join('; ')}`);
+  if (problems.length) throw new Error(`@swiftoffice/rum-web: ${problems.join('; ')}`);
 }
 
 /** SHA-256, first 16 hex chars: stable per user, not reversible to the id. */

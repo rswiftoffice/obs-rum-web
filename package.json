@@ -1,8 +1,8 @@
 {
-  "name": "@rswiftoffice/rum-web",
-  "version": "0.2.0",
-  "description": "Browser RUM for the RAiD observability stack: Grafana Faro with platform defaults (one init, tenant labels, hashed user ids, API trace propagation, named clicks, route timing).",
-  "license": "UNLICENSED",
+  "name": "@swiftoffice/rum-web",
+  "version": "0.2.1",
+  "description": "Browser RUM and session replay in one call: Grafana Faro and the OpenReplay tracker with safe defaults (hashed user ids, URL redaction, masked replays, API trace propagation, named clicks, route timing).",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -32,14 +32,15 @@
     "jsdom": "27.0.1",
     "tsup": "8.5.0",
     "typescript": "5.9.3",
-    "vitest": "4.0.5"
+    "vitest": "4.1.12"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com",
-    "access": "restricted"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/rswiftoffice/obs-rum-web.git"
-  }
+  },
+  "homepage": "https://github.com/rswiftoffice/obs-rum-web#readme"
 }
