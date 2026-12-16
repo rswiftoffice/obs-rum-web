@@ -10,7 +10,8 @@
  * `app` / `project` / `environment` must match the platform's tenant registry (frontends:), or the
  * collector drops the data.
  *
- * Session replay (OpenReplay, opt-in): pass `replay: { projectKey }`. Inputs are masked by default,
+ * Session replay (OpenReplay, opt-in): pass `replay: { projectKey }` (add `startOn: 'sign-in'` to record
+ * only signed-in use). Inputs are masked by default,
  * passwords are never recorded, and every Faro session gets a `replay_session` event with the
  * replay link (and the replay gets the Faro session id), so Grafana and OpenReplay link both ways.
  */
@@ -53,7 +54,13 @@ export interface ReplayConfig {
   ingestPoint?: string;
   /** Record what users type, still hiding emails/numbers/dates. Default false: every input is masked (***). */
   plainInputs?: boolean;
+  /** When recording starts. 'load' (default): on page load. 'sign-in': on setUser, stopped by clearUser,
+   * so visitors who never sign in are not recorded. */
+  startOn?: ReplayStart;
 }
+
+export type ReplayStart = 'load' | 'sign-in';
+const REPLAY_STARTS: ReplayStart[] = ['load', 'sign-in'];
 
 export interface Rum {
   /** Identify the signed-in user. The id is SHA-256 hashed (16 hex chars) before it leaves the browser. */
@@ -90,6 +97,7 @@ export function validateConfig(c: RumConfig): void {
   if (c.collectorUrl && !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(c.collectorUrl)) problems.push('collectorUrl must be https (http only for localhost)');
   if (c.replay && !PROJECT_KEY.test(c.replay.projectKey ?? '')) problems.push('replay.projectKey must be the 20-character OpenReplay project key');
   if (c.replay?.ingestPoint && !/^https:\/\//.test(c.replay.ingestPoint)) problems.push('replay.ingestPoint must be https');
+  if (c.replay?.startOn && !REPLAY_STARTS.includes(c.replay.startOn)) problems.push(`replay.startOn must be one of ${REPLAY_STARTS.join(', ')}`);
   if (problems.length) throw new Error(`@swiftoffice/rum-web: ${problems.join('; ')}`);
 }
 
@@ -153,7 +161,8 @@ export function initRum(config: RumConfig): Rum {
     beforeSend: scrub,
   });
 
-  const replay = config.replay ? startReplay(config.replay, faro) : undefined;
+  const recorder = config.replay ? createReplay(config.replay, faro) : undefined;
+  const replay = recorder?.tracker;
 
   let currentPage: string | undefined;
   clickSink = config.namedClicks === false ? undefined
@@ -171,9 +180,14 @@ export function initRum(config: RumConfig): Rum {
     async setUser(id, attributes) {
       const hashed = await hashId(id);
       faro.api.setUser({ id: hashed, attributes });
+      if (recorder?.onSignIn) await recorder.start();
       replay?.setUserID(hashed);
     },
-    clearUser() { faro.api.resetUser(); replay?.setUserID(''); },
+    clearUser() {
+      faro.api.resetUser();
+      if (recorder?.onSignIn) recorder.stop();
+      else replay?.setUserID('');
+    },
     setPage(name) {
       if (name === currentPage) return;
       const from = currentPage ?? 'none';
@@ -211,20 +225,46 @@ export function replayOptions(r: ReplayConfig, host = typeof location === 'undef
   };
 }
 
-function startReplay(r: ReplayConfig, faro: Faro): Tracker | undefined {
+// Set on sign-out (survives the reload most apps do), so the next sign-in in this tab gets a new replay
+// instead of resuming the previous user's.
+const NEW_REPLAY_KEY = 'rum-web:replay-new';
+
+interface Replay {
+  tracker: Tracker;
+  onSignIn: boolean;
+  start(): Promise<void>;
+  stop(): void;
+}
+
+function createReplay(r: ReplayConfig, faro: Faro): Replay | undefined {
+  let tracker: Tracker;
   try {
-    const tracker = new Tracker(replayOptions(r) as ConstructorParameters<typeof Tracker>[0]);
+    tracker = new Tracker(replayOptions(r) as ConstructorParameters<typeof Tracker>[0]);
+  } catch {
+    return undefined;
+  }
+  let starting: Promise<void> | undefined;
+  const start = () => {
+    if (starting) return starting;
+    let forceNew = false;
+    try { forceNew = sessionStorage.getItem(NEW_REPLAY_KEY) === '1'; sessionStorage.removeItem(NEW_REPLAY_KEY); } catch { /* storage blocked */ }
     const faroSession = faro.api.getSession?.()?.id;
-    void tracker.start().then(() => {
+    starting = (forceNew ? tracker.start({ forceNew: true }) : tracker.start()).then(() => {
       const id = tracker.getSessionID();
       if (!id) return;
       if (faroSession) tracker.setMetadata('faro_session', faroSession);
       faro.api.pushEvent('replay_session', { replay_session_id: String(id), replay_url: tracker.getSessionURL() ?? '' });
     }).catch(() => { /* replay is best-effort: never break the app or Faro */ });
-    return tracker;
-  } catch {
-    return undefined;
-  }
+    return starting;
+  };
+  const stop = () => {
+    starting = undefined;
+    try { tracker.stop(); } catch { /* best-effort */ }
+    try { sessionStorage.setItem(NEW_REPLAY_KEY, '1'); } catch { /* storage blocked */ }
+  };
+  const onSignIn = r.startOn === 'sign-in';
+  if (!onSignIn) void start();
+  return { tracker, onSignIn, start, stop };
 }
 
 /** Test helper: forget the singleton. */

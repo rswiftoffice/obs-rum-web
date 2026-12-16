@@ -10,7 +10,7 @@ vi.mock('@openreplay/tracker', () => ({
   default: class {
     opts: any; setUserID = vi.fn(); event = vi.fn(); handleError = vi.fn(); setMetadata = vi.fn();
     getSessionID = vi.fn(() => '42'); getSessionURL = vi.fn(() => 'https://replay.example/1/session/42');
-    start = vi.fn(() => Promise.resolve({ success: true }));
+    start = vi.fn((_opts?: unknown) => Promise.resolve({ success: true })); stop = vi.fn();
     constructor(opts: any) { this.opts = opts; trackers.push(this); }
   },
 }));
@@ -160,5 +160,60 @@ describe('replay (OpenReplay)', () => {
     expect(trackers[0].event).toHaveBeenCalledWith('request_submitted', { type: 'swap' });
     const e = new Error('x'); rum.error(e, { where: 'a' });
     expect(trackers[0].handleError).toHaveBeenCalledWith(e, { where: 'a' });
+  });
+
+  it('keeps recording across sign-out by default', () => {
+    const rum = initRum({ ...ok, replay: { projectKey: key } });
+    rum.clearUser();
+    expect(trackers[0].stop).not.toHaveBeenCalled();
+    expect(trackers[0].setUserID).toHaveBeenCalledWith('');
+  });
+
+  it('rejects an unknown startOn', () => {
+    expect(() => validateConfig({ ...ok, replay: { projectKey: key, startOn: 'never' as never } })).toThrow(/startOn/);
+  });
+
+  describe("startOn: 'sign-in'", () => {
+    beforeEach(() => sessionStorage.clear());
+    const cfg = { ...ok, replay: { projectKey: key, startOn: 'sign-in' as const } };
+
+    it('does not record before sign-in', () => {
+      initRum(cfg);
+      expect(trackers[0].start).not.toHaveBeenCalled();
+      expect(api.pushEvent).not.toHaveBeenCalledWith('replay_session', expect.anything());
+    });
+
+    it('starts once on sign-in, then sets the user and links Faro', async () => {
+      const rum = initRum(cfg);
+      await rum.setUser('user-1');
+      const t = trackers[0];
+      expect(t.start).toHaveBeenCalledOnce();
+      expect(t.start.mock.invocationCallOrder[0]).toBeLessThan(t.setUserID.mock.invocationCallOrder[0]);
+      expect(t.setUserID).toHaveBeenCalledWith(await hashId('user-1'));
+      expect(api.pushEvent).toHaveBeenCalledWith('replay_session', expect.objectContaining({ replay_session_id: '42' }));
+      await rum.setUser('user-1');
+      expect(t.start).toHaveBeenCalledOnce();
+    });
+
+    it('stops on sign-out and starts a new replay on the next sign-in, even after a reload', async () => {
+      let rum = initRum(cfg);
+      await rum.setUser('user-1');
+      rum.clearUser();
+      expect(trackers[0].stop).toHaveBeenCalledOnce();
+
+      _resetForTests(); trackers.length = 0; // page reload after sign-out
+      rum = initRum(cfg);
+      expect(trackers[0].start).not.toHaveBeenCalled();
+      await rum.setUser('user-2');
+      expect(trackers[0].start).toHaveBeenCalledWith({ forceNew: true });
+      rum.clearUser(); await rum.setUser('user-3');
+      expect(trackers[0].start).toHaveBeenLastCalledWith({ forceNew: true });
+    });
+
+    it('resumes the same replay on a reload while signed in', async () => {
+      const rum = initRum(cfg);
+      await rum.setUser('user-1');
+      expect(trackers[0].start).toHaveBeenCalledWith();
+    });
   });
 });

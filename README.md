@@ -44,6 +44,8 @@ export const rum = initRum({
 | Name a click | `<button data-rum-action="submit-request">`. No code needed |
 | Mask / drop an element in replays | `data-rum-mask` (text shown as `***`) / `data-rum-hide` (not recorded at all) |
 
+Replay starts on page load by default. For a public site where only signed-in use matters, pass `replay: { projectKey, startOn: 'sign-in' }`: recording starts at `setUser`, stops at `clearUser`, and the next sign-in in that tab gets a new replay. Visitors who never sign in are not recorded; Faro still sees them.
+
 React Router:
 ```tsx
 const location = useLocation();
