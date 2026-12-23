@@ -11,10 +11,14 @@ vi.mock('@openreplay/tracker', () => ({
     opts: any; setUserID = vi.fn(); event = vi.fn(); handleError = vi.fn(); setMetadata = vi.fn();
     getSessionID = vi.fn(() => '42'); getSessionURL = vi.fn(() => 'https://replay.example/1/session/42');
     start = vi.fn((_opts?: unknown) => Promise.resolve({ success: true })); stop = vi.fn();
+    startCallbacks: Array<() => void> = [];
+    use = vi.fn((fn: (app: unknown) => unknown) => fn({ attachStartCallback: (cb: () => void) => this.startCallbacks.push(cb) }));
+    restart(id: string) { this.getSessionID.mockReturnValue(id); this.startCallbacks.forEach((cb) => cb()); } // tracker's own restart
     constructor(opts: any) { this.opts = opts; trackers.push(this); }
   },
 }));
-const initializeFaro = vi.fn(() => ({ api }));
+const metaListeners: Array<() => void> = [];
+const initializeFaro = vi.fn(() => ({ api, metas: { addListener: (l: () => void) => metaListeners.push(l) } }));
 vi.mock('@grafana/faro-web-sdk', () => ({ initializeFaro, getWebInstrumentations: () => [], faro: { api } }));
 vi.mock('@grafana/faro-web-tracing', () => ({
   TracingInstrumentation: class { constructor(public opts: unknown) {} },
@@ -24,7 +28,12 @@ const mod = await import('../src/index');
 const { initRum, validateConfig, hashId, redactUrl, scrub, _resetForTests, DEFAULT_COLLECTOR_URL } = mod;
 const ok = { app: 'my-app-web', project: 'my-app', environment: 'dev' as const };
 
-beforeEach(() => { _resetForTests(); vi.clearAllMocks(); trackers.length = 0; });
+beforeEach(() => {
+  _resetForTests(); vi.clearAllMocks(); trackers.length = 0; metaListeners.length = 0;
+  api.getSession.mockReturnValue({ id: 'faro-sess-1' });
+});
+const replayEvents = () => api.pushEvent.mock.calls.filter((c) => c[0] === 'replay_session');
+const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe('validateConfig', () => {
   it('accepts registry-shaped names', () => expect(() => validateConfig(ok)).not.toThrow());
@@ -169,6 +178,24 @@ describe('replay (OpenReplay)', () => {
     expect(trackers[0].setUserID).toHaveBeenCalledWith('');
   });
 
+  it('links again when the tracker restarts itself with a new replay', async () => {
+    initRum({ ...ok, replay: { projectKey: key } });
+    await tick();
+    trackers[0].restart('43');
+    trackers[0].restart('43');
+    expect(replayEvents().map((c) => c[1].replay_session_id)).toEqual(['42', '43']);
+  });
+
+  it('links again when Faro starts a new session in the same tab', async () => {
+    initRum({ ...ok, replay: { projectKey: key } });
+    await tick();
+    api.getSession.mockReturnValue({ id: 'faro-sess-2' });
+    metaListeners.forEach((l) => l());
+    metaListeners.forEach((l) => l());
+    expect(replayEvents()).toHaveLength(2);
+    expect(trackers[0].setMetadata).toHaveBeenLastCalledWith('faro_session', 'faro-sess-2');
+  });
+
   it('rejects an unknown startOn', () => {
     expect(() => validateConfig({ ...ok, replay: { projectKey: key, startOn: 'never' as never } })).toThrow(/startOn/);
   });
@@ -181,6 +208,17 @@ describe('replay (OpenReplay)', () => {
       initRum(cfg);
       expect(trackers[0].start).not.toHaveBeenCalled();
       expect(api.pushEvent).not.toHaveBeenCalledWith('replay_session', expect.anything());
+    });
+
+    it('stops a tracker that restarts itself while signed out', async () => {
+      const rum = initRum(cfg);
+      await rum.setUser('user-1');
+      rum.clearUser();
+      trackers[0].stop.mockClear(); api.pushEvent.mockClear();
+      trackers[0].restart('44');
+      metaListeners.forEach((l) => l());
+      expect(trackers[0].stop).toHaveBeenCalledOnce();
+      expect(replayEvents()).toHaveLength(0);
     });
 
     it('starts once on sign-in, then sets the user and links Faro', async () => {
