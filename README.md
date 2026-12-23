@@ -1,10 +1,6 @@
 # @swiftoffice/rum-web
 
-<<<<<<< Updated upstream
-Browser RUM and session replay in one `initRum()` call: Grafana Faro (errors, Web Vitals, page loads, API traces) and, optionally, the OpenReplay tracker, with privacy-safe defaults. The defaults send to the SwiftOffice observability platform; `collectorUrl` and `replay.ingestPoint` point it at any Faro collector and OpenReplay instance.
-=======
-Browser RUM for the RAiD observability stack. One `initRum()` call gives you Grafana Faro with the platform's defaults; the data shows up in the **App · Health / Feature / Errors / Sessions** dashboards.
->>>>>>> Stashed changes
+Browser RUM and session replay in one `initRum()` call: Grafana Faro (errors, Web Vitals, page loads, API traces) and, optionally, the OpenReplay tracker, with privacy-safe defaults. The defaults send to the SwiftOffice observability platform; `collectorUrl` and `replay.ingestPoint` point it at any Faro collector and OpenReplay instance. On the SwiftOffice platform the data shows up in the **App · Health / Feature / Errors / Sessions** dashboards.
 
 ## Before you start (once, platform side)
 Your frontend must be registered with the platform (its tenant registry), or the collector drops its data:
