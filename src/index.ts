@@ -244,21 +244,42 @@ function createReplay(r: ReplayConfig, faro: Faro): Replay | undefined {
     return undefined;
   }
   let starting: Promise<void> | undefined;
+  let recording = false;
+  let linked = '';
+  // One replay_session event per (replay, Faro session) pair. Runs after our start, after the tracker restarts
+  // itself (replay expired server-side, back/forward cache, another tab) and when Faro rotates its session id.
+  const link = () => {
+    if (!recording) return;
+    const id = tracker.getSessionID();
+    if (!id) return;
+    const faroSession = faro.api.getSession?.()?.id ?? '';
+    if (`${id}|${faroSession}` === linked) return;
+    linked = `${id}|${faroSession}`;
+    if (faroSession) tracker.setMetadata('faro_session', faroSession);
+    faro.api.pushEvent('replay_session', { replay_session_id: String(id), replay_url: tracker.getSessionURL() ?? '' });
+  };
+  try {
+    tracker.use((app) => app?.attachStartCallback(() => {
+      if (!starting) { try { tracker.stop(); } catch { /* best-effort */ } return; } // restarted while signed out
+      recording = true;
+      link();
+    }, true));
+    faro.metas?.addListener(() => link());
+  } catch { /* older tracker or Faro: our own start still links */ }
   const start = () => {
     if (starting) return starting;
     let forceNew = false;
     try { forceNew = sessionStorage.getItem(NEW_REPLAY_KEY) === '1'; sessionStorage.removeItem(NEW_REPLAY_KEY); } catch { /* storage blocked */ }
-    const faroSession = faro.api.getSession?.()?.id;
     starting = (forceNew ? tracker.start({ forceNew: true }) : tracker.start()).then(() => {
-      const id = tracker.getSessionID();
-      if (!id) return;
-      if (faroSession) tracker.setMetadata('faro_session', faroSession);
-      faro.api.pushEvent('replay_session', { replay_session_id: String(id), replay_url: tracker.getSessionURL() ?? '' });
+      recording = true;
+      link();
     }).catch(() => { /* replay is best-effort: never break the app or Faro */ });
     return starting;
   };
   const stop = () => {
     starting = undefined;
+    recording = false;
+    linked = '';
     try { tracker.stop(); } catch { /* best-effort */ }
     try { sessionStorage.setItem(NEW_REPLAY_KEY, '1'); } catch { /* storage blocked */ }
   };
